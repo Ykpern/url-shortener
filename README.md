@@ -1,128 +1,167 @@
 # URL Shortener API
 
-A local HTTP API with SQLite persistence. POST /urls with a JSON URL creates a short code; GET /r/CODE returns a redirect. Only HTTP(S) URLs are accepted.
+[![Tests](https://github.com/Ykpern/url-shortener/actions/workflows/tests.yml/badge.svg)](https://github.com/Ykpern/url-shortener/actions/workflows/tests.yml)
 
-## Run
+A short-link service needs stable storage and clear URL validation. This local implementation demonstrates both creation and resolution rather than relying on external shortening services.
 
-```sh
-python link_store.py --port 8080
-# In another terminal:
-curl -X POST -H "Content-Type: application/json" -d '{"url":"https://example.org"}' http://127.0.0.1:8080/urls
+## How it works
+
+The SQLite store associates valid HTTP(S) URLs with random codes under a uniqueness constraint, and its HTTP handler can redirect matching codes. The canonicalizer independently normalizes scheme, host, default port and fragment removal and groups equivalent inputs.
+
+```mermaid
+flowchart TD
+    A["Requested URLs"]
+    B["Validate and persist link records"]
+    C["Canonicalize and count aliases"]
+    D["Creation and redirect report"]
+    A --> B
+    A --> C
+    B --> D
+    C --> D
+    D --> E["CLI or local HTTP response"]
 ```
 
-## Test
+The two branches use the same input. `url_canonicalizer.py` contributes its own findings to the report assembled by `link_lifecycle.py`, so the results can be inspected side by side.
+
+## Getting started
+
+**Requirements:** Python 3.12 (CI version). The repository has no third-party package installation step.
 
 ```sh
-python test_link_store.py
+git clone https://github.com/Ykpern/url-shortener.git
+cd url-shortener
 ```
 
-This educational prototype uses Python 3.10+ and the standard library.
-
-## Design and implementation
-
-**Domain:** Local backend service
-
-An HTTP handler validates URL creation requests; SQLite enforces unique URLs and stores random codes. Lookup returns an HTTP redirect.
-
-## Data contract and behavior
-
-POST /urls takes a JSON url; GET /r/CODE redirects to the stored HTTP(S) URL. Service binds only to localhost.
-
-## Repository structure
-
-| File | Responsibility |
-|---|---|
-| link_store.py | Core implementation and application entry point |
-| README.md | Usage and project documentation |
-| test_link_store.py | Automated functional checks |
-| .github/workflows/tests.yml | GitHub Actions workflow |
-
-## Test coverage
-
-Storage round trip, duplicate reuse, rejected schemes and a real local HTTP POST.
-
-The test suite runs locally without third-party dependencies or production credentials. Continuous integration executes the same project-level test command.
-
-## Engineering trade-offs and next steps
-
-This repository is a self-contained implementation prototype. For a larger or production deployment: Add authentication, spam controls, expiration, structured errors and deployment hardening.
-
-## Advanced workflow
-
-Create a persistent URL catalog, simulate redirect lookups, deduplicate URLs, reject invalid schemes, and audit the resulting short-code registry.
-
-The advanced workflow loads a structured scenario, executes the domain-specific pipeline, and returns a reproducible JSON report. It can be run independently of the original demonstration.
+Run the complete example without starting a server:
 
 ```sh
 python report_cli.py --input examples/scenario.json --output report.json
-python test_link_lifecycle.py
 ```
 
-### Extended structure
-
-| File | Responsibility |
-|---|---|
-| `link_lifecycle.py` | Domain-specific workflow and report logic |
-| `report_cli.py` | JSON scenario validation, CLI and atomic report writing |
-| `examples/scenario.json` | Reproducible input fixture |
-| `test_link_lifecycle.py` | Functional behavior, direct execution, CLI integration and malformed input tests |
-
-The scenario data is illustrative and can be changed locally. The original and extended test suites run independently in continuous integration.
-
-## Interactive development workbench
-
-Launch the local HTTP service to edit the scenario and view live execution results in a web interface.
-
-    python server.py --port 8000
-
-Open http://127.0.0.1:8000. The interface loads the sample scenario, validates JSON and invokes the domain-specific workflow through the local API. Results can be exported as JSON. The service binds to loopback and is intended for local development.
-
-### Local API
-
-| Method | Endpoint | Response |
-|---|---|---|
-| GET | /api/info | Project metadata |
-| GET | /api/scenario | Example input |
-| POST | /api/run | Workflow execution report |
-
-Integration verification: python test_server.py. The test starts an isolated local HTTP server, loads the frontend and scenario, submits a real workflow request, and checks invalid request handling.
-
-## Modular architecture and engineering analysis
-
-**Canonical URL normalization with explicit scheme and host validation.** The domain-specific `url_canonicalizer.py` module operates on the scenario data independently of the original implementation. Its result is included under `engineering_analysis` in every CLI and HTTP report. The analysis is local and uses the synthetic demonstration inputs in `examples/scenario.json`.
-
-| Module | Responsibility |
-|---|---|
-| `link_store.py` | Core domain algorithms and models |
-| `link_lifecycle.py` | Scenario orchestration and combined report |
-| `url_canonicalizer.py` | Canonical URL normalization with explicit scheme and host validation |
-| `report_cli.py` | Offline command-line execution |
-| `server.py` | Local HTTP API and web workbench |
-| `client.py` | HTTP client with structured errors and report output |
-| `test_link_store.py`, `test_link_lifecycle.py` | Core and scenario checks |
-| `test_url_canonicalizer.py` | New analysis, report integration and input immutability |
-| `test_server.py`, `test_client.py` | Real local HTTP integration tests |
-
-Run the complete scenario offline:
+For the interactive workbench, start the local service:
 
 ```sh
-python report_cli.py --input examples/scenario.json
+python server.py --port 8000
 ```
 
-Alternatively, start `python server.py --port 8000` in one terminal and run the client in another:
+Visit <http://127.0.0.1:8000>. The page loads a sample scenario, lets you edit its JSON, sends it to the local workflow and displays the returned report. Use the export feature to save a JSON result.
+
+### Standalone domain tool
+
+The actual short-link handler is separate from the scenario workbench. Run it in a separate terminal with a local SQLite database; POST a sample text URL to `/urls`. The demo does not fetch the destination.
+
+```sh
+python link_store.py --port 8080 --db urls.db
+```
+
+## Input and sample results
+
+`urls` contains full URL strings for local validation; the scenario does not visit their destinations.
+
+| Field | Shape in the fixture |
+| --- | --- |
+| `urls` | array (4 items; string) |
+
+The shipped input in `examples/scenario.json` is reproduced below.
+
+```json
+{
+  "urls": [
+    "https://example.org",
+    "https://example.org",
+    "http://example.net",
+    "file:///tmp/x"
+  ]
+}
+```
+
+### What to look for in the report
+
+The values below come from an actual local run of the shipped fixture. Arrays and long objects are summarized where necessary; the full command output contains every field. Timings, random IDs or platform-dependent measurements can vary.
+
+| Result field | Meaning | Sample result |
+| --- | --- | --- |
+| `unique` | Unique stored URL count | `2` |
+| `persisted` | Persistence verification | `true` |
+| `engineering_analysis.deduplicated` | Aliases grouped by canonical form | `1` |
+
+The `engineering_analysis` section comes from `url_canonicalizer.py`. It uses the assumptions described in the implementation notes above.
+
+### Experiment
+
+Provide a duplicate URL and one invalid scheme; compare validation and canonical groups.
+
+## Repository map
+
+| File or directory | Responsibility |
+| --- | --- |
+| [`link_store.py`](link_store.py) | Validate and persist link records. |
+| [`link_lifecycle.py`](link_lifecycle.py) | Parse the current scenario and assemble the primary and independent reports. |
+| [`url_canonicalizer.py`](url_canonicalizer.py) | Canonicalize and count aliases. |
+| [`examples/scenario.json`](examples/scenario.json) | Reproducible input used by the report and tests. |
+| `report_cli.py` | Offline JSON entry point, validation and optional atomic report output. |
+| `server.py` | Loopback HTTP API and static workbench assets. |
+| `client.py` | Local HTTP client with JSON responses and structured errors. |
+| `batch_runner.py` / `examples/batch.json` | Bounded concurrent execution and its runnable input. |
+| `dashboard/` | HTML, CSS and JavaScript for the scenario editor and report view. |
+| `test_*` | Standalone core tests plus scenario, analysis and integration verification. |
+| `.github/workflows/tests.yml` | CI commands for the repository. |
+
+## Local API and batch execution
+
+The service listens on loopback; it is for development rather than public deployment. While the server is running, the Python client can execute the same scenario through HTTP:
 
 ```sh
 python client.py --port 8000 --input examples/scenario.json --output report.json
 ```
 
-Run all tests with `python -m unittest discover` and the individual scripts listed in CI (the original assertion-based checks also run as standalone scripts).
+| Method | Endpoint | Behavior |
+| --- | --- | --- |
+| `GET` | `/api/info` | Project title and request-size metadata. |
+| `GET` | `/api/scenario` | Complete sample scenario. |
+| `POST` | `/api/run` | Accept one JSON scenario and return its report. |
+| `POST` | `/api/batch` | Accept `{ "items": [...], "workers": 2 }` and return ordered per-scenario results. |
 
-## Concurrent scenario batches
+Example of an equivalent request in PowerShell (with the server running):
 
-`batch_runner.py` executes a bounded batch of up to 16 scenarios with up to four workers. Results retain input order, each successful scenario has a canonical SHA-256 input fingerprint, and an invalid entry does not abort unrelated entries. Example:
+```powershell
+curl.exe -s -H "Content-Type: application/json" --data-binary "@examples/scenario.json" http://127.0.0.1:8000/api/run
+```
+
+Run several scenarios locally without HTTP:
 
 ```sh
 python batch_runner.py examples/batch.json --workers 2
 ```
 
-The local HTTP API also accepts `POST /api/batch` with `{"items": [...], "workers": 2}`. Each item has an `id` and a `scenario` object. The client exposes `ScenarioClient.batch(items, workers)`; `test_batch_runner.py` verifies both local execution and live HTTP transport. Inputs and reports are not persisted unless an output is explicitly requested.
+Each batch entry includes a unique ID and a scenario object. The batch runner accepts up to sixteen scenarios and four workers, preserves input order, isolates invalid entries and includes a SHA-256 fingerprint of each successful input. No report is written unless an output path is explicitly requested.
+
+## Tests
+
+Core checks: Storage round trip, duplicate reuse, rejected schemes and a real local HTTP POST.
+
+The scenario and `url_canonicalizer.py` tests check sample-specific behavior, the merged report and preservation of the input. Server and client tests make real loopback HTTP requests; the batch tests cover bounded execution, order and failure isolation.
+
+A regression check from [`test_url_canonicalizer.py`](test_url_canonicalizer.py) pins the following sample expectations (excerpt):
+
+```python
+self.assertEqual(report['deduplicated'], 1)
+self.assertEqual(len(report['invalid']), 1)
+```
+
+Run the same standalone test scripts configured in GitHub Actions:
+
+```sh
+python test_link_store.py
+python test_link_lifecycle.py
+python test_server.py
+python test_url_canonicalizer.py
+python test_client.py
+python test_batch_runner.py
+```
+
+## Scope and trade-offs
+
+The service has no abuse controls, authentication, analytics service or public deployment. Canonicalization is a demonstration and does not guarantee semantic URL equivalence.
+
+A natural next step would be to add authentication, spam controls, expiration, structured errors and deployment hardening.

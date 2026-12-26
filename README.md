@@ -8,20 +8,28 @@ A short-link service needs stable storage and clear URL validation. This local i
 
 The SQLite store associates valid HTTP(S) URLs with random codes under a uniqueness constraint, and its HTTP handler can redirect matching codes. The canonicalizer independently normalizes scheme, host, default port and fragment removal and groups equivalent inputs.
 
+### URL canonicalization and alias grouping
+
+The normalization branch groups supplied URL strings and never visits them; SQLite code creation and redirect lookup are part of the separate core workflow.
+
 ```mermaid
 flowchart TD
-    A["Requested URLs"]
-    B["Validate and persist link records"]
-    C["Canonicalize and count aliases"]
-    D["Creation and redirect report"]
-    A --> B
-    A --> C
-    B --> D
-    C --> D
-    D --> E["CLI or local HTTP response"]
+    START["Start URL grouping"] --> A
+    A["Input URL string"] --> B["Parse scheme, host, port and components"]
+    B --> C{"HTTP(S), host present and no credentials?"}
+    C -->|No| X["Record invalid URL"]
+    C -->|Yes| D["Lowercase scheme and host"]
+    D --> E{"Default scheme port?"}
+    E -->|Yes| F["Omit port"]
+    E -->|No| G["Retain nondefault explicit port"]
+    F --> H["Normalize empty path and remove fragment"]
+    G --> H
+    H --> I["Group under canonical URL"]
+    I --> J{"More URLs?"}
+    X --> J
+    J -->|Yes| A
+    J -->|No| K["Report alias groups and deduplication count"]
 ```
-
-The two branches use the same input. `url_canonicalizer.py` contributes its own findings to the report assembled by `link_lifecycle.py`, so the results can be inspected side by side.
 
 ## Getting started
 

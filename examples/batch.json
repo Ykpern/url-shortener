@@ -1,0 +1,24 @@
+[
+  {
+    "id": "baseline",
+    "scenario": {
+      "urls": [
+        "https://example.org",
+        "https://example.org",
+        "http://example.net",
+        "file:///tmp/x"
+      ]
+    }
+  },
+  {
+    "id": "repeat",
+    "scenario": {
+      "urls": [
+        "https://example.org",
+        "https://example.org",
+        "http://example.net",
+        "file:///tmp/x"
+      ]
+    }
+  }
+]
